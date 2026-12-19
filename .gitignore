@@ -1,0 +1,10 @@
+# Erzeugtes NAS-Paket (wird mit nas/NAS-Paket-erstellen.ps1 gebaut, enthält persönliche Daten)
+nas/NAS-Paket/
+
+# Laufzeitdaten und Sicherungen
+data/
+backups/
+tailscale/state/
+
+# Lokale Claude-Einstellungen
+.claude/

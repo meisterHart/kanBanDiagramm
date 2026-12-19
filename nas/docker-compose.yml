@@ -1,0 +1,50 @@
+# ProjectHub auf dem NAS (UGOS Docker → Projekt).
+# Ordner auf dem NAS: /volume1/docker/projectHub
+#   app/        Programmdateien (bei Updates ersetzen)
+#   data/       Boards und Einstellungen (nicht löschen!)
+#   backups/    verschlüsselte Sicherungen
+#   tailscale/  Tailscale-Zustand und HTTPS-Weiterleitung
+# Aufruf: https://projecthub.<dein-tailnet>.ts.net  (im Heimnetz zum Test auch http://<NAS-IP>:8765)
+#
+# ProjectHub teilt sich das Netzwerk mit dem Tailscale-Container (network_mode: service:tailscale).
+# Tailscale leitet HTTPS dadurch einfach an 127.0.0.1:8765 weiter.
+
+services:
+  # Tailscale: bringt ProjectHub mit gültigem HTTPS-Zertifikat in dein privates Tailscale-Netz
+  tailscale:
+    image: tailscale/tailscale:latest   # offizielles Image, auch für arm64
+    container_name: projecthub-tailscale
+    hostname: projecthub                # wird zu https://projecthub.<dein-tailnet>.ts.net
+    restart: unless-stopped
+    environment:
+      # Einmal-Schlüssel aus https://login.tailscale.com/admin/settings/keys
+      # (wird nur beim ersten Start gebraucht, danach kann er hier wieder raus)
+      TS_AUTHKEY: "tskey-auth-HIER-EINTRAGEN"
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_SERVE_CONFIG: /config/serve.json
+      TS_USERSPACE: "true"             # kein Kernel-Zugriff nötig
+    ports:
+      # Direkter Zugang im Heimnetz ohne HTTPS – kann entfernt werden, sobald Tailscale läuft
+      - "8765:8765"
+    volumes:
+      - ./tailscale/state:/var/lib/tailscale
+      - ./tailscale/serve.json:/config/serve.json:ro
+
+  projecthub:
+    image: node:22-alpine          # offizielles Node.js-Image, auch für arm64
+    container_name: projecthub
+    restart: unless-stopped
+    network_mode: service:tailscale
+    depends_on:
+      - tailscale
+    working_dir: /app
+    command: ["node", "server.js"]
+    environment:
+      # Passwort für die Anmeldung – vor dem ersten Start ändern (mind. 8 Zeichen)
+      PROJECTHUB_PASSWORD: "BITTE-AENDERN"
+      TZ: "Europe/Berlin"
+      BACKUP_LABEL: "NAS: /volume1/docker/projectHub/backups"
+    volumes:
+      - ./app:/app:ro
+      - ./data:/data
+      - ./backups:/backups

@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Anmelden – ProjectHub</title>
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="icons/icon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="ProjectHub">
+  <meta name="theme-color" content="#1f2a3c">
+  <script src="js/theme.js"></script>
+  <style>
+    :root { color-scheme: light; --bg: #f3f4f7; --surface: #fff; --fg: #1d2330; --muted: #687185; --border: #d4d9e2; --accent: #2f6fde; --danger: #d1373f; }
+    :root[data-theme="dark"] { color-scheme: dark; --bg: #14181f; --surface: #222935; --fg: #e4e8ef; --muted: #8d97a8; --border: #2f3846; --accent: #4d8af0; }
+    * { box-sizing: border-box; }
+    body {
+      display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 16px;
+      font: 15px/1.4 "Segoe UI", system-ui, -apple-system, sans-serif; color: var(--fg); background: var(--bg);
+    }
+    form {
+      width: min(360px, 100%); padding: 28px 26px; border-radius: 14px; background: var(--surface);
+      box-shadow: 0 12px 40px rgba(20, 30, 50, .18); display: flex; flex-direction: column; gap: 14px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-size: 20px; font-weight: 700; }
+    .brand img { width: 36px; height: 36px; }
+    p { margin: 0; color: var(--muted); font-size: 14px; }
+    input {
+      font: inherit; color: inherit; padding: 9px 11px; border: 1px solid var(--border);
+      border-radius: 8px; background: var(--bg);
+    }
+    input:focus { outline: none; border-color: var(--accent); }
+    button {
+      font: inherit; font-weight: 600; padding: 9px; border: none; border-radius: 8px;
+      background: var(--accent); color: #fff; cursor: pointer;
+    }
+    button:disabled { opacity: .6; cursor: default; }
+    .error { min-height: 1.2em; color: var(--danger); font-size: 13px; }
+  </style>
+</head>
+<body>
+  <form id="login">
+    <div class="brand"><img src="icons/icon.svg" alt="">ProjectHub</div>
+    <p>Bitte melde dich an. Auf diesem Gerät bleibst du danach angemeldet.</p>
+    <input id="password" type="password" autocomplete="current-password" placeholder="Passwort" aria-label="Passwort" required autofocus>
+    <button type="submit">Anmelden</button>
+    <div id="error" class="error" role="alert"></div>
+  </form>
+  <script>
+    'use strict';
+    const form = document.getElementById('login');
+    const error = document.getElementById('error');
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const button = form.querySelector('button');
+      button.disabled = true;
+      error.textContent = '';
+      try {
+        const res = await fetch('/api/login', {
+          method: 'POST',
+          headers: { 'X-Kanban': '1', 'Content-Type': 'application/json' },
+          body: JSON.stringify({ password: document.getElementById('password').value }),
+        });
+        if (res.ok) { location.replace('/'); return; }
+        error.textContent = (await res.json().catch(() => ({}))).error || `Fehler ${res.status}`;
+      } catch {
+        error.textContent = 'Server nicht erreichbar.';
+      }
+      button.disabled = false;
+      document.getElementById('password').select();
+    });
+  </script>
+</body>
+</html>

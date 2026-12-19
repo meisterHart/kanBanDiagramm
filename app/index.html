@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="ProjectHub">
+  <title>ProjectHub</title>
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="icons/icon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <meta name="theme-color" content="#1f2a3c">
+  <link rel="stylesheet" href="css/styles.css">
+  <script src="js/theme.js"></script>
+</head>
+<body>
+  <aside id="sidebar">
+    <div class="sidebar-head">
+      <span class="logo">ProjectHub</span>
+      <button id="new-board" class="primary small" title="Neues Board anlegen">+ Neues Board</button>
+    </div>
+    <div class="ws-bar">
+      <button type="button" id="ws-switcher" class="ws-switcher" aria-haspopup="menu" aria-expanded="false" title="Bereich wechseln"></button>
+      <div id="ws-menu" class="ws-menu" role="menu" aria-label="Bereiche" hidden></div>
+    </div>
+    <ul id="board-list"></ul>
+    <button type="button" id="board-archive-link" class="board-archive-link" hidden></button>
+    <div class="sidebar-foot">
+      <div id="sync-status" class="sync-status" role="status" hidden></div>
+      <button id="settings-btn" class="ghost small settings-btn" title="Einstellungen: Darstellung und Sicherung">Einstellungen</button>
+    </div>
+  </aside>
+
+  <main>
+    <header id="toolbar">
+      <button id="sidebar-toggle" class="icon-btn" title="Seitenleiste ein-/ausblenden" aria-label="Seitenleiste umschalten"></button>
+      <button id="board-badge" class="board-badge" title="Farbe der Kopfzeile ändern" aria-label="Farbe der Kopfzeile ändern"></button>
+      <h1 id="board-title" title="Doppelklick zum Umbenennen"></h1>
+      <div class="filters">
+        <div class="search-box">
+          <input id="search" type="search" placeholder="Suchen … (Strg+F)" aria-label="Aufgaben durchsuchen">
+        </div>
+        <div id="color-filter" class="color-filter" role="group" aria-label="Nach Farbe filtern"></div>
+        <span id="filter-info" class="filter-info"></span>
+      </div>
+      <div class="toolbar-actions">
+        <button id="history-btn" class="ghost small" title="Wer hat wann was geändert">Verlauf</button>
+        <button id="archive-btn" class="ghost small" title="Archivierte Aufgaben anzeigen">Archiv</button>
+        <button id="add-column" class="ghost small">+ Spalte</button>
+        <button id="add-row" class="ghost small">+ Zeile</button>
+      </div>
+    </header>
+    <div id="board-scroll">
+      <div id="board"></div>
+    </div>
+  </main>
+
+  <dialog id="card-dialog" aria-labelledby="card-title">
+    <div class="dialog-inner">
+      <div class="dialog-head">
+        <textarea id="card-title" rows="1" placeholder="Titel der Aufgabe"></textarea>
+        <button type="button" class="icon-btn" data-close aria-label="Schließen" id="card-close"></button>
+      </div>
+      <div class="dialog-meta">
+        <label>Spalte <select id="card-col"></select></label>
+        <label>Zeile <select id="card-row"></select></label>
+        <div class="color-picker-wrap">Farbe <div id="card-colors" class="color-picker" role="group" aria-label="Farbe"></div></div>
+      </div>
+
+      <section>
+        <h3>Checkliste <span id="checklist-count" class="muted"></span></h3>
+        <div class="progress"><div id="checklist-bar"></div></div>
+        <ul id="checklist"></ul>
+        <div class="checklist-add">
+          <input id="checklist-new" type="text" placeholder="Punkt hinzufügen … (Enter)">
+          <button type="button" id="checklist-add-btn" class="ghost small">Hinzufügen</button>
+        </div>
+      </section>
+
+      <section>
+        <h3>Notizen</h3>
+        <div class="notes-editor">
+          <div class="notes-toolbar" role="toolbar" aria-label="Formatierung">
+            <button type="button" data-cmd="bold" title="Fett (Strg+B)" aria-label="Fett"><b>F</b></button>
+            <button type="button" data-cmd="italic" title="Kursiv (Strg+I)" aria-label="Kursiv"><i>K</i></button>
+            <button type="button" data-cmd="underline" title="Unterstrichen (Strg+U)" aria-label="Unterstrichen"><u>U</u></button>
+            <span class="sep" aria-hidden="true"></span>
+            <button type="button" data-cmd="insertUnorderedList" title="Aufzählung" aria-label="Aufzählung">
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1" fill="currentColor"/><circle cx="4.5" cy="12" r="1" fill="currentColor"/><circle cx="4.5" cy="18" r="1" fill="currentColor"/></svg>
+            </button>
+            <button type="button" data-cmd="insertOrderedList" title="Nummerierte Liste" aria-label="Nummerierte Liste">
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6h10M10 12h10M10 18h10"/><path d="M4 4.5l1.5-1V9M3.5 14.5c.3-.9 2.5-1.2 2.5.3 0 1-2.5 2-2.5 3.2h2.6" stroke-width="1.6"/></svg>
+            </button>
+          </div>
+          <div id="card-notes" contenteditable="true" role="textbox" aria-multiline="true"
+               aria-label="Notizen" data-placeholder="Notizen zur Aufgabe …"></div>
+        </div>
+      </section>
+
+      <div class="dialog-foot">
+        <div class="button-row">
+          <button type="button" id="card-delete" class="danger small">Löschen</button>
+          <button type="button" id="card-archive" class="ghost small">Archivieren</button>
+          <button type="button" id="card-duplicate" class="ghost small" title="Kopie dieser Aufgabe anlegen">Duplizieren</button>
+        </div>
+        <button type="button" class="primary" data-close>Fertig</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="archive-dialog" aria-labelledby="archive-title">
+    <div class="dialog-inner">
+      <div class="dialog-head">
+        <h2 id="archive-title">Archiv <span id="archive-count" class="muted"></span></h2>
+        <button type="button" class="icon-btn" data-close aria-label="Schließen" id="archive-close"></button>
+      </div>
+      <input id="archive-search" type="search" class="field" placeholder="Im Archiv suchen …" aria-label="Im Archiv suchen">
+      <ul id="archive-list"></ul>
+    </div>
+  </dialog>
+
+  <div id="popup-menu" class="ws-menu popup-menu" role="menu" hidden></div>
+
+  <dialog id="board-archive-dialog" aria-labelledby="board-archive-title">
+    <div class="dialog-inner">
+      <div class="dialog-head">
+        <h2 id="board-archive-title">Archivierte Boards <span id="board-archive-ws" class="muted"></span></h2>
+        <button type="button" class="icon-btn" data-close aria-label="Schließen" id="board-archive-close"></button>
+      </div>
+      <p class="hint">Archivierte Boards stehen nicht mehr in der Seitenleiste, bleiben aber mit allen Aufgaben
+        erhalten – auch in Sicherungen und beim Abgleich.</p>
+      <ul id="board-archive-list"></ul>
+    </div>
+  </dialog>
+
+  <dialog id="history-dialog" aria-labelledby="history-title">
+    <div class="dialog-inner">
+      <div class="dialog-head">
+        <h2 id="history-title">Verlauf <span id="history-count" class="muted"></span></h2>
+        <button type="button" class="icon-btn" data-close aria-label="Schließen" id="history-close"></button>
+      </div>
+      <div class="history-filters">
+        <select id="history-scope" aria-label="Umfang">
+          <option value="board">Dieses Board</option>
+          <option value="ws">Ganzer Bereich</option>
+          <option value="all">Alle Bereiche</option>
+        </select>
+        <select id="history-device" aria-label="Gerät"><option value="">Alle Geräte</option></select>
+        <input id="history-search" type="search" placeholder="Im Verlauf suchen …" aria-label="Im Verlauf suchen">
+      </div>
+      <ul id="history-list"></ul>
+    </div>
+  </dialog>
+
+  <dialog id="ws-dialog" aria-labelledby="ws-title">
+    <div class="dialog-inner">
+      <div class="dialog-head">
+        <h2 id="ws-title">Bereiche</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Schließen" id="ws-close"></button>
+      </div>
+      <p class="hint">Bereiche trennen deine Boards, z. B. Arbeit, Privat und Verein. In der Seitenleiste
+        siehst du immer nur die Boards des gewählten Bereichs. Ein exportierter Bereich ist verschlüsselt
+        und lässt sich in einer anderen ProjectHub-Installation importieren.</p>
+      <ul id="ws-list"></ul>
+      <div class="button-row">
+        <button type="button" id="ws-add" class="primary small">+ Neuer Bereich</button>
+        <button type="button" id="ws-import" class="ghost small">Bereich importieren …</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="settings-dialog" aria-labelledby="settings-title">
+    <div class="dialog-inner">
+      <div class="dialog-head">
+        <h2 id="settings-title">Einstellungen</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Schließen" id="settings-close"></button>
+      </div>
+
+      <section id="scheme-section">
+        <h3>Farbschema</h3>
+        <div id="scheme-picker" class="segmented" role="radiogroup" aria-label="Farbschema">
+          <button type="button" role="radio" data-scheme="system">System</button>
+          <button type="button" role="radio" data-scheme="light">Hell</button>
+          <button type="button" role="radio" data-scheme="dark">Dunkel</button>
+        </div>
+        <p class="hint">„System“ folgt der Einstellung von Windows. Gilt für diesen Browser.</p>
+      </section>
+
+      <section id="theme-section">
+        <h3>Kopfzeilenfarbe <span id="theme-board" class="muted"></span></h3>
+        <div id="theme-picker" class="theme-picker" role="radiogroup" aria-label="Kopfzeilenfarbe"></div>
+        <p class="hint">Jedes Board hat seine eigene Farbe – wie die Pläne in Microsoft Planner.</p>
+      </section>
+
+      <section id="backup-section">
+        <h3>Sicherung</h3>
+        <div id="backup-status" class="backup-status"></div>
+        <div class="button-row">
+          <button type="button" id="settings-backup-now" class="primary small" hidden>Jetzt sichern</button>
+          <button type="button" id="backup-btn" class="ghost small">Sicherung verwalten …</button>
+        </div>
+      </section>
+
+      <section id="history-section">
+        <h3>Verlauf</h3>
+        <div class="form-grid">
+          <label>Name dieses Geräts
+            <input id="device-name" type="text" class="field" maxlength="40" placeholder="z. B. iPad oder Büro-PC">
+          </label>
+          <label>Aufbewahren
+            <select id="log-retention">
+              <option value="90">90 Tage</option>
+              <option value="365">1 Jahr</option>
+              <option value="730">2 Jahre</option>
+              <option value="0">Unbegrenzt</option>
+            </select>
+          </label>
+        </div>
+        <p class="hint">Der Gerätename steht bei jeder Änderung im Verlauf, damit du siehst, wo sie gemacht wurde.</p>
+      </section>
+
+      <section id="logout-section" hidden>
+        <h3>Anmeldung</h3>
+        <div class="button-row">
+          <span class="muted">Auf diesem Gerät angemeldet.</span>
+          <button type="button" id="logout-btn" class="ghost small">Abmelden</button>
+        </div>
+      </section>
+    </div>
+  </dialog>
+
+  <dialog id="backup-dialog" aria-labelledby="backup-title">
+    <div class="dialog-inner">
+      <div class="dialog-head">
+        <h2 id="backup-title">Sicherung</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Schließen" id="backup-close"></button>
+      </div>
+
+      <div id="fs-unsupported" class="notice warning" hidden>
+        Die Sicherung in einen Ordner ist nur verfügbar, wenn du das Board über das Desktop-Symbol
+        „ProjectHub“ startest. Unten kannst du trotzdem eine Sicherungsdatei herunterladen.
+      </div>
+
+      <section id="folder-section">
+        <h3>Sicherungsordner</h3>
+        <div class="folder-row">
+          <span id="folder-name" class="folder-name">Kein Ordner gewählt</span>
+          <button type="button" id="folder-open" class="ghost small" hidden>Öffnen</button>
+          <button type="button" id="folder-pick" class="ghost small">Ordner wählen …</button>
+        </div>
+        <div class="backup-now">
+          <button type="button" id="backup-now" class="primary">Jetzt sichern</button>
+          <span id="last-backup" class="muted"></span>
+        </div>
+      </section>
+
+      <section id="crypto-section">
+        <h3>Verschlüsselung</h3>
+        <div id="crypto-status" class="crypto-status"></div>
+        <div class="button-row">
+          <button type="button" id="pw-unlock" class="primary small" hidden>Entsperren …</button>
+          <button type="button" id="pw-set" class="ghost small">Passwort festlegen …</button>
+          <button type="button" id="pw-forget" class="ghost small" hidden>Auf diesem PC vergessen</button>
+        </div>
+      </section>
+
+      <section id="schedule-section">
+        <h3>Automatische Sicherung</h3>
+        <div class="form-grid">
+          <label>Zeitplan
+            <select id="backup-interval">
+              <option value="0">Aus</option>
+              <option value="15">Alle 15 Minuten</option>
+              <option value="30">Alle 30 Minuten</option>
+              <option value="60">Stündlich</option>
+              <option value="240">Alle 4 Stunden</option>
+              <option value="1440">Täglich</option>
+              <option value="10080">Wöchentlich</option>
+            </select>
+          </label>
+          <label>Aufbewahren
+            <select id="backup-keep">
+              <option value="5">Letzte 5 Sicherungen</option>
+              <option value="10">Letzte 10 Sicherungen</option>
+              <option value="20">Letzte 20 Sicherungen</option>
+              <option value="50">Letzte 50 Sicherungen</option>
+              <option value="0">Alle behalten</option>
+            </select>
+          </label>
+        </div>
+        <p class="hint">
+          Automatische Sicherungen laufen, solange das Board geöffnet ist. War eine Sicherung fällig,
+          während es geschlossen war, wird sie beim nächsten Öffnen nachgeholt. Gab es keine Änderungen,
+          wird keine neue Datei angelegt.
+        </p>
+      </section>
+
+      <section id="list-section">
+        <div class="section-head">
+          <h3>Vorhandene Sicherungen <span id="backup-count" class="muted"></span></h3>
+          <button type="button" id="purge-plain" class="danger small" hidden></button>
+        </div>
+        <ul id="backup-list"></ul>
+      </section>
+
+      <section>
+        <h3>Sicherungsdatei</h3>
+        <div class="button-row">
+          <button type="button" id="export-btn" class="ghost small">Herunterladen</button>
+          <button type="button" id="import-btn" class="ghost small">Aus Datei wiederherstellen …</button>
+          <input type="file" id="import-file" accept="application/json,.json" hidden>
+        </div>
+      </section>
+    </div>
+  </dialog>
+
+  <script src="js/dialogs.js"></script>
+  <script src="js/sync.js"></script>
+  <script src="js/app.js"></script>
+  <script src="js/crypto.js"></script>
+  <script src="js/backup.js"></script>
+</body>
+</html>
