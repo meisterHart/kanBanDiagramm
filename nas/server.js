@@ -12,6 +12,7 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const zlib = require('node:zlib');
 
 const PORT = Number(process.env.PORT) || 8765;
 const APP_DIR = path.resolve(process.env.APP_DIR || __dirname);
@@ -42,6 +43,7 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon',
   '.png': 'image/png',
   '.webmanifest': 'application/manifest+json',
+  '.json': 'application/json; charset=utf-8',
 };
 // Ohne Anmeldung erreichbar: Anmeldeseite und was sie braucht
 const PUBLIC_FILES = new Set(['/login.html', '/icons/icon.svg', '/icons/icon.ico', '/icons/icon.png', '/icons/icon-180.png',
@@ -156,7 +158,131 @@ async function pruneLog() {
   if (kept.length !== lines.length) await writeFileAtomic(LOG_FILE, kept.map((l) => l + '\n').join(''));
 }
 
-/* ---------- Anmeldung ---------- */
+/* ---------- Updates von GitHub ----------
+   Die neueste Version steht in app/version.json im Repo. Installiert werden app/ und
+   nas/server.js aus dem Repo-Archiv in den App-Ordner (muss dafür beschreibbar
+   eingebunden sein). Danach beendet sich der Server; Docker startet ihn neu
+   (restart: unless-stopped). Daten und Sicherungen bleiben unberührt. */
+
+const UPDATE_REPO = process.env.UPDATE_REPO || 'meisterHart/kanBanDiagramm';
+const UPDATE_BRANCH = process.env.UPDATE_BRANCH || 'main';
+let updateCache = null;
+let updateRunning = false;
+
+async function installedVersion() {
+  try { return String(JSON.parse(await fsp.readFile(path.join(APP_DIR, 'version.json'), 'utf8')).version); } catch { return '0.0.0'; }
+}
+
+function compareVersions(a, b) {
+  const pa = String(a || '0').split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = String(b || '0').split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] || 0) - (pb[i] || 0);
+    if (d) return d;
+  }
+  return 0;
+}
+
+async function updateBlocker() {
+  const probe = path.join(APP_DIR, '.update-test');
+  try {
+    await fsp.writeFile(probe, 'ok');
+    await fsp.unlink(probe);
+    return null;
+  } catch {
+    return 'Der App-Ordner ist schreibgeschützt eingebunden. In docker-compose.yml „./app:/app:ro“ durch ' +
+      '„./app:/app“ ersetzen und den Container neu erstellen – danach klappt das Update auf Knopfdruck.';
+  }
+}
+
+async function updateInfo(force) {
+  const current = await installedVersion();
+  if (force || !updateCache || Date.now() - updateCache.at > 10 * 60 * 1000) {
+    updateCache = { at: Date.now() };
+    try {
+      const res = await fetch(`https://raw.githubusercontent.com/${UPDATE_REPO}/${UPDATE_BRANCH}/app/version.json`,
+        { signal: AbortSignal.timeout(10000), headers: { 'Cache-Control': 'no-cache' } });
+      if (!res.ok) throw new Error(`GitHub antwortet mit ${res.status}`);
+      const remote = await res.json();
+      Object.assign(updateCache, { latest: String(remote.version), notes: remote.notes || '', date: remote.date || '' });
+    } catch (err) {
+      updateCache.error = err.message;
+    }
+  }
+  const available = !!updateCache.latest && compareVersions(updateCache.latest, current) > 0;
+  const reason = available ? await updateBlocker() : null;
+  return {
+    current, latest: updateCache.latest || null, notes: updateCache.notes || '', date: updateCache.date || '',
+    error: updateCache.error || null, available, canInstall: available && !reason, reason,
+    repo: `https://github.com/${UPDATE_REPO}`,
+  };
+}
+
+/** Liest Dateien aus einem (entpackten) tar-Archiv, wie GitHub es liefert */
+function* readTar(buf) {
+  let offset = 0;
+  let longName = null;
+  while (offset + 512 <= buf.length) {
+    const head = buf.subarray(offset, offset + 512);
+    if (head.every((b) => b === 0)) break;
+    const field = (start, len) => head.toString('utf8', start, start + len).replace(/\0[\s\S]*$/, '');
+    const size = parseInt(field(124, 12).trim() || '0', 8);
+    const type = head[156] ? String.fromCharCode(head[156]) : '0';
+    const prefix = field(345, 155);
+    let name = prefix ? `${prefix}/${field(0, 100)}` : field(0, 100);
+    const data = buf.subarray(offset + 512, offset + 512 + size);
+    offset += 512 + Math.ceil(size / 512) * 512;
+    if (type === 'x') {
+      // PAX-Kopf: Einträge „<Länge> <Schlüssel>=<Wert>\n“ – hier zählt nur der lange Pfad
+      const m = data.toString('utf8').match(/^\d+ path=(.*)$/m);
+      if (m) longName = m[1];
+      continue;
+    }
+    if (type === 'L') { longName = data.toString('utf8').replace(/\0[\s\S]*$/, ''); continue; }
+    if (type === 'g') continue;
+    if (longName) { name = longName; longName = null; }
+    if (type === '0' || type === '7') yield { name, data };
+  }
+}
+
+async function installUpdate() {
+  const blocker = await updateBlocker();
+  if (blocker) throw Object.assign(new Error(blocker), { status: 409 });
+  const res = await fetch(`https://codeload.github.com/${UPDATE_REPO}/tar.gz/refs/heads/${UPDATE_BRANCH}`,
+    { signal: AbortSignal.timeout(120000) });
+  if (!res.ok) throw new Error(`GitHub antwortet mit ${res.status}`);
+  const tar = zlib.gunzipSync(Buffer.from(await res.arrayBuffer()));
+
+  // Repo-Pfade auf den App-Ordner abbilden: app/** -> /app/**, nas/server.js -> /app/server.js
+  const files = new Map();
+  for (const { name, data } of readTar(tar)) {
+    const rel = name.split('/').slice(1).join('/');   // erster Ordner ist „<repo>-<branch>“
+    let target = null;
+    if (rel.startsWith('app/')) target = rel.slice(4);
+    else if (rel === 'nas/server.js') target = 'server.js';
+    if (!target) continue;
+    const full = path.resolve(APP_DIR, target);
+    if (!full.startsWith(APP_DIR + path.sep)) continue;
+    files.set(full, data);
+  }
+  if (!files.has(path.join(APP_DIR, 'version.json')) || !files.has(path.join(APP_DIR, 'server.js'))) {
+    throw new Error('Das heruntergeladene Paket ist unvollständig.');
+  }
+
+  let changed = 0;
+  let serverChanged = false;
+  for (const [full, data] of files) {
+    const old = await readOrNull(full);
+    if (old && old.equals(data)) continue;
+    await fsp.mkdir(path.dirname(full), { recursive: true });
+    await fsp.writeFile(`${full}.tmp`, data);
+    await fsp.rename(`${full}.tmp`, full);
+    changed++;
+    if (full === path.join(APP_DIR, 'server.js')) serverChanged = true;
+  }
+  updateCache = null;
+  return { ok: true, version: await installedVersion(), changed, restart: serverChanged };
+}
 
 // Gespeichert wird nur der Hash des Sitzungs-Tokens
 let sessions = {};
@@ -324,6 +450,25 @@ async function handleApi(req, res, route, url) {
     await fsp.appendFile(LOG_FILE, lines.join(''), 'utf8');
     await pruneLog();
     return sendJson(res, 200, { ok: true, count: lines.length });
+  }
+
+  // ---- Updates von GitHub ----
+  if (route === 'GET /api/update') {
+    return sendJson(res, 200, await updateInfo(url.searchParams.get('force') === '1'));
+  }
+  if (route === 'POST /api/update') {
+    if (updateRunning) return sendJson(res, 409, { error: 'Das Update läuft bereits.' });
+    updateRunning = true;
+    let result;
+    try { result = await installUpdate(); } finally { updateRunning = false; }
+    sendJson(res, 200, result);
+    if (result.restart) {
+      // Neuer Server-Code: beenden, Docker startet den Container mit der neuen Fassung neu
+      console.log(`Update auf Version ${result.version} installiert – Neustart.`);
+      setTimeout(() => server.close(() => process.exit(0)), 500);
+      setTimeout(() => process.exit(0), 3000);
+    }
+    return;
   }
 
   // Der Sicherungsordner ist auf dem NAS fest (Volume „backups“)

@@ -1,4 +1,4 @@
-# Winziger lokaler Webserver für ProjectHub.
+﻿# Winziger lokaler Webserver für ProjectHub.
 # - Nur über http://localhost erreichbar (nicht aus dem Netzwerk).
 # - Liefert die App-Dateien (Ordner „app“) aus und schreibt Sicherungen in den gewählten Ordner
 #   (dafür braucht der Browser keine Ordner-Berechtigung).
@@ -41,6 +41,113 @@ $mimeTypes = @{
   '.ico'  = 'image/x-icon'
   '.png'  = 'image/png'
   '.webmanifest' = 'application/manifest+json'
+  '.json' = 'application/json; charset=utf-8'
+}
+
+# ---- Updates von GitHub ----
+# Die neueste Version steht in app/version.json im Repo. Installiert wird das ganze Repo
+# (ZIP von GitHub) über den ProjectHub-Ordner – Boards und Einstellungen liegen in %APPDATA%
+# und bleiben unberührt.
+$UpdateRepo = 'meisterHart/kanBanDiagramm'
+$UpdateBranch = 'main'
+$installRoot = [System.IO.Path]::GetFullPath((Join-Path $root '..')).TrimEnd('\')
+$script:updateCache = $null
+
+function Get-InstalledVersion {
+  try { return [string](Get-Content -LiteralPath (Join-Path $root 'version.json') -Raw -Encoding UTF8 | ConvertFrom-Json).version } catch { return '0.0.0' }
+}
+
+function Get-WebBytes([string]$url, [string]$outFile) {
+  [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor [System.Net.SecurityProtocolType]::Tls12
+  $params = @{ Uri = $url; UseBasicParsing = $true; TimeoutSec = 60; Headers = @{ 'Cache-Control' = 'no-cache' } }
+  if ($outFile) { Invoke-WebRequest @params -OutFile $outFile | Out-Null; return }
+  return (Invoke-WebRequest @params).RawContentStream.ToArray()
+}
+
+function ConvertTo-Version([string]$text) {
+  $v = $null
+  if ([version]::TryParse(($text -replace '[^0-9.]', ''), [ref]$v)) { return $v }
+  return [version]'0.0'
+}
+
+# Kann dieser PC sich selbst aktualisieren? Nicht im Entwicklungsordner (Git) und nur mit Schreibrecht.
+function Get-UpdateBlocker {
+  if (Test-Path -LiteralPath (Join-Path $installRoot '.git')) {
+    return 'Dieser ProjectHub-Ordner ist ein Git-Arbeitsordner – bitte mit „git pull“ aktualisieren.'
+  }
+  try {
+    $probe = Join-Path $installRoot '.update-test'
+    [System.IO.File]::WriteAllText($probe, 'ok')
+    Remove-Item -LiteralPath $probe -Force
+  } catch {
+    return 'Kein Schreibrecht im ProjectHub-Ordner – bitte von Hand aktualisieren.'
+  }
+  return $null
+}
+
+function Get-UpdateInfo([bool]$force) {
+  $current = Get-InstalledVersion
+  $cache = $script:updateCache
+  if ($force -or -not $cache -or ((Get-Date) - $cache.at).TotalMinutes -ge 10) {
+    $cache = @{ at = Get-Date; latest = $null; notes = $null; date = $null; error = $null }
+    try {
+      $bytes = Get-WebBytes "https://raw.githubusercontent.com/$UpdateRepo/$UpdateBranch/app/version.json"
+      $remote = $utf8.GetString($bytes).TrimStart([char]0xFEFF) | ConvertFrom-Json
+      $cache.latest = [string]$remote.version
+      $cache.notes = [string]$remote.notes
+      $cache.date = [string]$remote.date
+    } catch {
+      $cache.error = $_.Exception.Message
+    }
+    $script:updateCache = $cache
+  }
+  $available = [bool]($cache.latest -and ((ConvertTo-Version $cache.latest) -gt (ConvertTo-Version $current)))
+  $blocker = if ($available) { Get-UpdateBlocker } else { $null }
+  return @{
+    current = $current
+    latest = $cache.latest
+    notes = $cache.notes
+    date = $cache.date
+    error = $cache.error
+    available = $available
+    canInstall = [bool]($available -and -not $blocker)
+    reason = $blocker
+    repo = "https://github.com/$UpdateRepo"
+  }
+}
+
+# Lädt das Repo als ZIP und kopiert alle geänderten Dateien in den ProjectHub-Ordner.
+# Wird server.ps1 dabei ersetzt, startet sich der Server danach selbst neu (Test-ScriptUpdated).
+function Install-Update {
+  $blocker = Get-UpdateBlocker
+  if ($blocker) { throw $blocker }
+  $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ('projecthub-update-' + [guid]::NewGuid().ToString('N'))
+  New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+  try {
+    $zip = Join-Path $tmp 'update.zip'
+    Get-WebBytes "https://codeload.github.com/$UpdateRepo/zip/refs/heads/$UpdateBranch" $zip
+    $extract = Join-Path $tmp 'x'
+    Expand-Archive -LiteralPath $zip -DestinationPath $extract -Force
+    $src = Get-ChildItem -LiteralPath $extract -Directory | Select-Object -First 1
+    if (-not $src -or -not (Test-Path -LiteralPath (Join-Path $src.FullName 'app\version.json'))) {
+      throw 'Das heruntergeladene Paket ist unvollständig.'
+    }
+    $changed = 0
+    foreach ($file in Get-ChildItem -LiteralPath $src.FullName -Recurse -File -Force) {
+      $rel = $file.FullName.Substring($src.FullName.Length + 1)
+      if ($rel -match '^(\.git|\.claude|nas\\NAS-Paket)(\\|$)' -or $rel -eq '.gitignore') { continue }
+      $dest = Join-Path $installRoot $rel
+      if ((Test-Path -LiteralPath $dest -PathType Leaf) -and
+          (Get-FileHash -LiteralPath $dest).Hash -eq (Get-FileHash -LiteralPath $file.FullName).Hash) { continue }
+      New-Item -ItemType Directory -Force -Path (Split-Path $dest) | Out-Null
+      Copy-Item -LiteralPath $file.FullName -Destination $dest -Force
+      $changed++
+    }
+    $script:updateCache = $null
+    return @{ ok = $true; version = Get-InstalledVersion; changed = $changed }
+  } finally {
+    Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+  }
 }
 
 function Send([System.Net.HttpListenerResponse]$res, [int]$status, [byte[]]$body, [string]$type) {
@@ -269,6 +376,20 @@ function Handle-Api($ctx, [string]$path) {
     }
     Limit-Log
     Send-Json $res 200 @{ ok = $true; count = $lines.Count }
+    return
+  }
+
+  # ---- Updates von GitHub ----
+  if ($route -eq 'GET /api/update') {
+    Send-Json $res 200 (Get-UpdateInfo ($req.QueryString['force'] -eq '1'))
+    return
+  }
+  if ($route -eq 'POST /api/update') {
+    try {
+      Send-Json $res 200 (Install-Update)
+    } catch {
+      Send-Json $res 500 @{ error = $_.Exception.Message }
+    }
     return
   }
 

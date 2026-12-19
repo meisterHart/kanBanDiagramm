@@ -7,10 +7,10 @@
    Daten (/api) laufen nie über den Zwischenspeicher – die hält app.js selbst vor.
    ========================================================= */
 
-const CACHE = 'projecthub-app-v2';
+const CACHE = 'projecthub-app-v3';
 const APP_FILES = [
   '/index.html', '/css/styles.css', '/js/theme.js', '/js/dialogs.js', '/js/sync.js', '/js/app.js', '/js/crypto.js',
-  '/js/backup.js', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon.ico', '/icons/icon.png', '/icons/icon-180.png',
+  '/js/backup.js', '/js/update.js', '/version.json', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon.ico', '/icons/icon.png', '/icons/icon-180.png',
   '/icons/icon-192.png', '/icons/icon-512.png',
 ];
 

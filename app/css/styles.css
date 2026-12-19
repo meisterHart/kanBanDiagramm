@@ -1122,6 +1122,27 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 }
 .sync-status[hidden] { display: none; }
 
+/* ---------- Update-Leiste (oben über der Kopfzeile) ---------- */
+.update-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 8px 14px 8px 18px;
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  font-size: 13px;
+}
+.update-bar[hidden] { display: none; }
+.update-icon { display: inline-flex; flex: none; color: var(--accent); }
+.update-icon svg { width: 18px; height: 18px; }
+.update-text { flex: 1; min-width: 200px; }
+.update-actions { display: flex; align-items: center; gap: 10px; }
+.update-actions [hidden] { display: none; }
+.update-link { color: var(--accent); font-size: 13px; }
+.update-bar[data-mode="installing"] .update-icon { animation: update-pulse 1.2s ease-in-out infinite; }
+@keyframes update-pulse { 50% { opacity: .35; } }
+
 /* ---------- Verlauf ---------- */
 #history-dialog { width: min(680px, calc(100vw - 32px)); }
 #history-dialog .dialog-head { align-items: center; }

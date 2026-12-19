@@ -35,6 +35,16 @@
   </aside>
 
   <main>
+    <div id="update-bar" class="update-bar" role="status" aria-live="polite" hidden>
+      <span class="update-icon" aria-hidden="true"></span>
+      <span id="update-text" class="update-text"></span>
+      <div class="update-actions">
+        <button type="button" id="update-notes" class="link-btn" hidden>Was ist neu?</button>
+        <a id="update-link" class="update-link" target="_blank" rel="noopener" hidden>Auf GitHub ansehen</a>
+        <button type="button" id="update-install" class="primary small" hidden>Jetzt aktualisieren</button>
+        <button type="button" id="update-later" class="icon-btn" title="Später erinnern (morgen wieder)" aria-label="Später erinnern" hidden></button>
+      </div>
+    </div>
     <header id="toolbar">
       <button id="sidebar-toggle" class="icon-btn" title="Seitenleiste ein-/ausblenden" aria-label="Seitenleiste umschalten"></button>
       <button id="board-badge" class="board-badge" title="Farbe der Kopfzeile ändern" aria-label="Farbe der Kopfzeile ändern"></button>
@@ -222,6 +232,17 @@
         <p class="hint">Der Gerätename steht bei jeder Änderung im Verlauf, damit du siehst, wo sie gemacht wurde.</p>
       </section>
 
+      <section id="version-section">
+        <h3>Version</h3>
+        <div class="button-row">
+          <span id="version-status" class="muted"></span>
+          <button type="button" id="update-check" class="ghost small">Nach Updates suchen</button>
+        </div>
+        <p class="hint">ProjectHub fragt beim Start und alle paar Stunden auf
+          <a id="update-repo-link" target="_blank" rel="noopener">GitHub</a> nach einer neuen Version
+          und zeigt dann oben eine Leiste zum Aktualisieren.</p>
+      </section>
+
       <section id="logout-section" hidden>
         <h3>Anmeldung</h3>
         <div class="button-row">
@@ -322,5 +343,6 @@
   <script src="js/app.js"></script>
   <script src="js/crypto.js"></script>
   <script src="js/backup.js"></script>
+  <script src="js/update.js"></script>
 </body>
 </html>

@@ -45,6 +45,7 @@ services:
       TZ: "Europe/Berlin"
       BACKUP_LABEL: "NAS: /volume1/docker/projectHub/backups"
     volumes:
-      - ./app:/app:ro
+      # beschreibbar, damit ProjectHub Updates von GitHub selbst installieren kann
+      - ./app:/app
       - ./data:/data
       - ./backups:/backups
