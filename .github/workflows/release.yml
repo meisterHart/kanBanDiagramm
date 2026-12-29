@@ -1,0 +1,78 @@
+# Prüft jeden Stand auf Windows und Linux. Bei einem Versions-Tag (v2.0.0) entsteht daraus ein
+# GitHub-Release; erst dann melden die Geräte das Update.
+name: Bauen
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { os: windows-latest, asset: projecthub-windows-x64.exe, bin: projecthub.exe, args: "" }
+          - { os: ubuntu-22.04, asset: projecthub-linux-x64, bin: projecthub, args: "", webkit: true }
+          - { os: ubuntu-22.04, asset: projecthub-server-x64, bin: projecthub, musl: x86_64-unknown-linux-musl }
+          - { os: ubuntu-22.04-arm, asset: projecthub-server-arm64, bin: projecthub, musl: aarch64-unknown-linux-musl }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - if: matrix.webkit
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev
+      - if: matrix.musl
+        run: |
+          sudo apt-get update && sudo apt-get install -y musl-tools
+          rustup target add ${{ matrix.musl }}
+      - name: Testen und bauen
+        run: |
+          rustup update stable --no-self-update && rustup default stable
+          args="${{ matrix.args }}"
+          dir=target/release
+          if [ -n "${{ matrix.musl }}" ]; then
+            rustup target add ${{ matrix.musl }}
+            args="--no-default-features --target ${{ matrix.musl }}"
+            dir=target/${{ matrix.musl }}/release
+          fi
+          cargo test --release --locked $args
+          cargo build --release --locked $args
+          mkdir dist && cp "$dir/${{ matrix.bin }}" "dist/${{ matrix.asset }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: dist/*
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Release veröffentlichen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "v$(jq -r .version app/version.json)" = "$GITHUB_REF_NAME"
+          chmod +x dist/projecthub-linux-x64 dist/projecthub-server-*
+          for arch in x64 arm64; do
+            p=paket-$arch/projectHub
+            mkdir -p $p/app $p/data $p/backups $p/tailscale/state
+            cp dist/projecthub-server-$arch $p/app/projecthub
+            cp nas/docker-compose.yml $p/
+            cp nas/serve.json $p/tailscale/
+            (cd paket-$arch && zip -qr ../dist/projecthub-nas-$arch.zip projectHub)
+          done
+          cp app/version.json dist/
+          (cd dist && sha256sum * > SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" dist/* --title "ProjectHub ${GITHUB_REF_NAME#v}" --notes "$(jq -r .notes app/version.json)"

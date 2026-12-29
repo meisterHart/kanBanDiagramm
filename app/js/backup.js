@@ -2,7 +2,7 @@
 
 /* =========================================================
    Sicherung: manuell oder nach Zeitplan in einen Ordner.
-   Das Schreiben übernimmt der lokale Server (server.ps1), daher
+   Das Schreiben übernimmt der Server (Rust-Programm), daher
    braucht der Browser keine Ordner-Berechtigung. Ohne Server
    (index.html direkt geöffnet) bleibt die Sicherung per Datei.
    Alle Sicherungen werden mit einem Passwort verschlüsselt (crypto.js).
@@ -16,7 +16,7 @@ let dataModified = 0;      // Zeitpunkt der letzten Änderung an den Boards (vom
 let serverAvailable = false;
 let backupFolder = null;   // vollständiger Pfad des Sicherungsordners
 let folderFixed = false;   // NAS: Sicherungsordner ist fest vorgegeben
-let serverMode = 'local';  // 'local' (server.ps1 auf diesem PC) | 'nas' (Docker-Container)
+let serverMode = 'local';  // 'local' (auf diesem PC) | 'nas' (Docker-Container)
 let backupRunning = false;
 let backupKey = null;      // AES-Schlüssel (CryptoKey), nur wenn entsperrt
 let keyRemembered = false; // Schlüssel liegt (nicht exportierbar) in IndexedDB
@@ -62,17 +62,17 @@ document.addEventListener('kanban:saved', () => {
 
 /* ---------- Server-Schnittstelle ---------- */
 
-async function api(path, { method = 'GET', body } = {}) {
+async function api(path, { method = 'GET', body, timeout } = {}) {
   const headers = { 'X-Kanban': '1' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
-  const res = await apiFetch('/api/' + path, { method, headers, body, cache: 'no-store' });
+  const res = await apiFetch('/api/' + path, { method, headers, body, timeout, cache: 'no-store' });
   const type = res.headers.get('Content-Type') || '';
   const data = type.includes('json') ? await res.json() : null;
   if (!res.ok) throw new Error((data && data.error) || `Serverfehler ${res.status}`);
   return data;
 }
 
-const EXPECTED_SERVER_VERSION = 'projecthub 8';
+const EXPECTED_SERVER_VERSION = 'projecthub 9';
 let outdatedWarned = false;
 
 async function loadConfig() {
@@ -87,8 +87,8 @@ async function loadConfig() {
     dataModified = config.dataModified || 0;
     if (config.version !== EXPECTED_SERVER_VERSION && !outdatedWarned) {
       outdatedWarned = true;
-      toast('Es läuft noch eine ältere Version des lokalen Servers. Bitte das Board schließen und ' +
-        'über das Desktop-Symbol neu starten.', { type: 'error', duration: 15000 });
+      toast('Das Update ist fast fertig: Bitte ProjectHub schließen und über das Desktop-Symbol neu starten.',
+        { type: 'info', duration: 60000 });
     }
   } catch {
     serverAvailable = false;
@@ -283,7 +283,7 @@ async function keyForEnvelope(env, label) {
 async function pickFolder() {
   toast('Die Ordnerauswahl öffnet sich in einem eigenen Fenster …', { duration: 4000 });
   try {
-    const result = await api('pick-folder', { method: 'POST' });
+    const result = await api('pick-folder', { method: 'POST', timeout: 0 });
     if (result.folder) {
       backupFolder = result.folder;
       toast('Sicherungsordner gewählt', { type: 'success' });
@@ -316,7 +316,7 @@ async function writeBackup() {
   backupRunning = true;
   try {
     const keep = backupSettings.keep || 0;
-    await api(`backups?keep=${keep}`, { method: 'POST', body: await encryptState() });
+    await api(`backups?keep=${keep}`, { method: 'POST', body: await encryptState(), timeout: 60000 });
     backupSettings.lastBackupAt = Date.now();
     saveBackupSettings();
   } finally {
@@ -342,10 +342,8 @@ async function backupNow() {
 
 async function runScheduledBackup() {
   // Stand anderer Browser berücksichtigen (z. B. dort gerade gesichert)
-  if (serverAvailable) {
-    await loadConfig();
-    await loadServerSettings();
-  }
+  await loadConfig();
+  await loadServerSettings();
   const s = backupSettings;
   renderBackupStatus();
   if (!s.intervalMin || !serverAvailable || !backupFolder || !backupKey) return;
@@ -778,6 +776,13 @@ async function offerDataImport() {
     save(); // Leeres Board merken, damit die Frage nicht erneut kommt
   }
 }
+
+// Server ist wieder da: Sicherung nicht länger als „nicht verfügbar“ anzeigen
+document.addEventListener('projecthub:online', async () => {
+  await loadConfig();
+  await loadServerSettings();
+  renderBackupStatus();
+});
 
 /* ---------- Start ---------- */
 

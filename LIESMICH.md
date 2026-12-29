@@ -1,67 +1,78 @@
 # ProjectHub
 
 Kanban-Boards mit Bereichen, Checklisten, Notizen, verschlüsselter Sicherung und Verlauf.
+Ein einziges Programm in Rust für **Windows**, **Linux** und das **NAS**.
 
-## Auf einem Windows-PC einrichten
+Alle fertigen Programme: https://github.com/meisterHart/kanBanDiagramm/releases/latest
 
-Doppelklick auf **`ProjectHub installieren.cmd`**. Das legt „ProjectHub“ auf dem Desktop und im
-Startmenü an. ProjectHub öffnet dann in einem **eigenen Fenster** – unabhängig vom Standard-Browser.
-Administratorrechte sind nicht nötig.
+## Windows
 
-Das Fenster nutzt **WebView2**, die Anzeige-Komponente von Windows (auch von Teams und Outlook
-verwendet; unter Windows 11 immer vorhanden). Fehlt sie doch einmal, öffnet ProjectHub
-automatisch im Browser. WebView2 lässt sich bei Microsoft ohne Administratorrechte nachinstallieren
-(„Evergreen Bootstrapper“), danach `ProjectHub installieren.cmd` erneut ausführen.
+1. `projecthub-windows-x64.exe` herunterladen und doppelklicken.
+2. Die Frage „ProjectHub auf diesem PC einrichten?“ mit **Ja** beantworten. Das legt Symbole auf dem
+   Desktop und im Startmenü an. Administratorrechte sind nicht nötig.
 
-## Daten und Rechnerwechsel
+Das Programm ist nicht signiert. Windows zeigt deshalb beim ersten Start evtl. „Der Computer wurde durch
+Windows geschützt“ → **Weitere Informationen** → **Trotzdem ausführen**.
 
-- Boards, Einstellungen und Verlauf liegen unter `%APPDATA%\ProjectHub`, nicht in diesem Ordner.
-- Neuer Rechner: diesen Ordner kopieren, `ProjectHub installieren.cmd` ausführen und entweder
-  `%APPDATA%\ProjectHub` mitnehmen oder die verschlüsselte Sicherung wiederherstellen.
-- Das Sicherungs-Passwort einmal im ProjectHub-Fenster eingeben (Einstellungen → Sicherung).
+Das Fenster nutzt WebView2 (unter Windows 11 immer vorhanden). Fehlt es, öffnet sich ProjectHub im Browser.
 
-## Ordner
+## Linux
 
-| Ordner / Datei | Inhalt |
+```sh
+curl -fsSL https://raw.githubusercontent.com/meisterHart/kanBanDiagramm/main/linux/installieren.sh | sh
+```
+
+Das richtet ProjectHub ohne root im Anwendungsmenü ein. Für das eigene Fenster braucht es WebKitGTK 4.1
+(Ubuntu 22.04 oder neuer: `sudo apt install libwebkit2gtk-4.1-0`). Fehlt es, öffnet sich ProjectHub im
+Browser. Auf ARM-Geräten läuft ProjectHub immer im Browser.
+
+## NAS (Docker)
+
+1. `projecthub-nas-arm64.zip` oder `projecthub-nas-x64.zip` herunterladen (je nach Prozessor) und den Ordner
+   `projectHub` nach `/volume1/docker/` hochladen.
+2. In `docker-compose.yml` das Passwort und den Tailscale-Schlüssel eintragen und das Projekt starten.
+3. Vorhandene Boards mitnehmen: `data.json` und `settings.json` aus dem Datenordner des PCs in den Ordner
+   `data` kopieren, bevor der Container zum ersten Mal startet.
+
+## Daten
+
+| System | Datenordner |
 |---|---|
-| `ProjectHub installieren.cmd` | Einrichtung auf dem PC (Verknüpfungen) |
-| `app\` | die Web-App selbst: Seiten, `css\`, `js\`, `icons\` |
-| `windows\` | PC-Betrieb: lokaler Server, Starter, ProjectHub-Fenster, Installationsskript |
-| `windows\webview2\` | Bibliotheken von Microsoft für das Fenster (signiert, NuGet-Paket Microsoft.Web.WebView2) |
-| `nas\` | NAS-Betrieb (Docker): Server, `docker-compose.yml`, Tailscale-Weiterleitung |
-| `nas\NAS-Paket\` | wird von `nas\NAS-Paket-erstellen.ps1` erzeugt und aufs NAS hochgeladen |
-| `Version-veroeffentlichen.ps1` | neue Version auf GitHub veröffentlichen |
+| Windows | `%APPDATA%\ProjectHub` |
+| Linux | `~/.local/share/projecthub` |
+| NAS | `/volume1/docker/projectHub/data` |
 
-## Updates über GitHub
+Die App auf einem PC speichert auf diesem PC. **Gemeinsame Boards auf mehreren Geräten** gibt es über das
+NAS: Dort auf jedem Gerät im Browser anmelden und als App installieren bzw. zum Home-Bildschirm hinzufügen.
 
-Der aktuelle Stand liegt auf GitHub: https://github.com/meisterHart/kanBanDiagramm
-Die Versionsnummer steht in `app\version.json`.
+## Updates
 
-- **Auf den Geräten:** ProjectHub fragt beim Start und alle 6 Stunden auf GitHub nach einer neuen
-  Version. Gibt es eine, erscheint oben eine Leiste „Neue Version verfügbar“. **Jetzt aktualisieren**
-  lädt die neuen Programmdateien, ersetzt sie und lädt die Seite neu. Boards, Einstellungen und
-  Sicherungen bleiben unberührt. Von Hand prüfen: Einstellungen → Version → „Nach Updates suchen“.
-- **Andere Geräte am selben Server** (z. B. iPad am NAS) zeigen nach dem Update „Neu laden“.
-- **Neue Version veröffentlichen** (auf dem Entwicklungs-PC):
+ProjectHub fragt beim Start und alle 6 Stunden nach einer neuen Version und zeigt dann oben eine Leiste.
+**Jetzt aktualisieren** lädt das neue Programm, prüft die Prüfsumme und startet neu. Klappt die Abfrage
+nicht, versucht ProjectHub es jede Minute wieder, sobald das Netz da ist sofort.
 
-  ```powershell
-  .\Version-veroeffentlichen.ps1 -Notizen "Was sich geändert hat"
-  ```
+### Umstieg von Version 1.x
 
-  Das zählt die Versionsnummer hoch, committet und pusht zu GitHub. Ohne neue Versionsnummer
-  melden die Geräte kein Update.
-- Ein Ordner mit `.git` (Entwicklungsordner) aktualisiert sich nicht selbst, dort gilt `git pull`.
+- **Windows mit Update-Leiste (1.1):** „Jetzt aktualisieren“, danach ProjectHub schließen und über das
+  Desktop-Symbol starten. Das richtet das neue Programm ein; die Daten bleiben, wo sie sind.
+- **NAS mit Update-Leiste (1.1):** „Jetzt aktualisieren“ genügt.
+- **Ältere Fassungen:** wie oben neu einrichten. Vorhandene Daten werden übernommen.
 
-## Einmalig: Umstellung auf Updates per Knopfdruck
+## Entwicklung
 
-Geräte mit einer älteren Version (ohne Update-Leiste) brauchen **ein letztes Mal** ein Update von Hand:
+| Ordner | Inhalt |
+|---|---|
+| `src\` | das Programm (Rust): Server, Fenster, Updates, Einrichtung |
+| `app\` | die Oberfläche (HTML, CSS, JavaScript), wird ins Programm eingebettet |
+| `linux\` | Installationsskript und Prüfskript für Linux |
+| `nas\` | Docker-Projekt; `server.js` nur für den Umstieg von 1.x |
+| `windows\` | nur für den Umstieg von 1.x |
 
-- **Windows-PC:** das Repo von GitHub als ZIP herunterladen („Code → Download ZIP“) und den Inhalt
-  über den bisherigen ProjectHub-Ordner kopieren.
-- **NAS:**
-  1. `nas\NAS-Paket-erstellen.ps1` ausführen (Rechtsklick → „Mit PowerShell ausführen“).
-  2. Auf dem NAS in `/volume1/docker/projectHub` den Ordner `app` durch
-     `nas\NAS-Paket\projectHub\app` ersetzen.
-  3. In `docker-compose.yml` auf dem NAS die Zeile `./app:/app:ro` in `./app:/app` ändern
-     (ohne `:ro`, sonst darf ProjectHub keine Updates schreiben) und das Projekt in der
-     Docker-App neu erstellen.
+```powershell
+cargo run                 # starten (Entwicklungsfassung liest app\ direkt von der Platte)
+cargo build --release     # fertiges Programm: target\release\projecthub.exe
+cargo run --bin veroeffentlichen -- "Was sich geändert hat"   # neue Version auf GitHub
+```
+
+Unter Linux zusätzlich `sudo apt install build-essential pkg-config libwebkit2gtk-4.1-dev`.
+Beim Testen halten `PROJECTHUB_PORT` und `PROJECTHUB_DATA_DIR` die echten Daten heraus.

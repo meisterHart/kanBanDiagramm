@@ -2,8 +2,8 @@
 
 /* =========================================================
    Update-Hinweis: Leiste oben über dem Board.
-   - Der Server (server.ps1 bzw. server.js) fragt auf GitHub nach der neuesten
-     Version (app/version.json im Repo) und installiert sie auf Knopfdruck.
+   - Der Server fragt auf GitHub nach der neuesten Version (Releases) und
+     installiert sie auf Knopfdruck.
    - Wurde ProjectHub auf dem Server aktualisiert, während diese Seite offen war
      (z. B. von einem anderen Gerät aus), bietet die Leiste „Neu laden“ an.
    Wird nach backup.js geladen und nutzt api() und serverAvailable von dort.
@@ -12,12 +12,14 @@
 const UPDATE_REPO_URL = 'https://github.com/meisterHart/kanBanDiagramm';
 const UPDATE_SNOOZE_KEY = 'projecthub-update-snooze';
 const UPDATE_CHECK_INTERVAL = 6 * 3600 * 1000;   // GitHub alle 6 Stunden fragen
+const UPDATE_RETRY_INTERVAL = 60 * 1000;           // nach einer fehlgeschlagenen Abfrage
 const UPDATE_SNOOZE_TIME = 24 * 3600 * 1000;     // „Später“ blendet die Leiste einen Tag aus
 
 let loadedVersion = null;  // Version, mit der diese Seite geladen wurde
 let updateInfo = null;     // letzte Antwort von GET /api/update
 let updateInstalling = false;
-let lastUpdateCheck = 0;
+let nextUpdateCheck = 0;
+let updateChecking = false;
 
 const updateBar = $('#update-bar');
 
@@ -82,7 +84,7 @@ function renderUpdateBar(mode) {
     }
   } else if (mode === 'installing') {
     text.textContent = `ProjectHub wird auf Version ${updateInfo.latest} aktualisiert … ` +
-      'Gleich lädt die Seite neu, deine Boards bleiben erhalten.';
+      'ProjectHub startet danach neu, deine Boards bleiben erhalten.';
     install.hidden = false;
     install.disabled = true;
     install.textContent = 'Bitte warten …';
@@ -107,7 +109,7 @@ function renderVersionStatus() {
   if (!box) return;
   const current = updateInfo?.current || loadedVersion;
   let text = current ? `Installiert: ${current}` : 'Version unbekannt';
-  if (updateInfo?.error) text += ` · GitHub nicht erreichbar (${updateInfo.error})`;
+  if (updateInfo?.error) text += ` · Update-Abfrage nicht möglich: ${updateInfo.error}`;
   else if (updateInfo?.available) text += ` · neu: ${updateInfo.latest}`;
   else if (updateInfo?.latest) text += ' · aktuell';
   box.textContent = text;
@@ -116,19 +118,26 @@ function renderVersionStatus() {
 /* ---------- Prüfen und installieren ---------- */
 
 async function checkForUpdate({ manual = false } = {}) {
-  if (updateInstalling) return;
-  if (!serverAvailable) await loadConfig();
-  if (!serverAvailable) return;
-  lastUpdateCheck = Date.now();
+  if (updateInstalling || updateChecking) return;
+  updateChecking = true;
+  // Klappt die Abfrage nicht (z. B. WLAN noch nicht verbunden), bald wieder fragen statt erst in Stunden
+  nextUpdateCheck = Date.now() + UPDATE_RETRY_INTERVAL;
   try {
-    updateInfo = await api('update' + (manual ? '?force=1' : ''));
+    if (!serverAvailable) await loadConfig();
+    if (!serverAvailable) {
+      if (manual) toast('Der ProjectHub-Server ist gerade nicht erreichbar.', { type: 'error', duration: 8000 });
+      return;
+    }
+    updateInfo = await api('update' + (manual ? '?force=1' : ''), { timeout: 30000 });
+    if (!updateInfo.error) nextUpdateCheck = Date.now() + UPDATE_CHECK_INTERVAL;
   } catch (err) {
-    // Ältere Server kennen /api/update noch nicht – dann einfach keinen Hinweis zeigen
     if (manual) toast('Update-Prüfung nicht möglich: ' + err.message, { type: 'error', duration: 8000 });
     return;
+  } finally {
+    updateChecking = false;
   }
   if (manual) {
-    if (updateInfo.error) toast('GitHub ist gerade nicht erreichbar: ' + updateInfo.error, { type: 'error', duration: 8000 });
+    if (updateInfo.error) toast('Update-Prüfung nicht möglich: ' + updateInfo.error, { type: 'error', duration: 8000 });
     else if (!updateInfo.available) toast(`ProjectHub ist aktuell (Version ${updateInfo.current}).`, { type: 'success' });
     else localStorage.removeItem(UPDATE_SNOOZE_KEY);
   }
@@ -161,7 +170,7 @@ async function installUpdate() {
   showUpdateState();
   try {
     await flushBeforeUpdate();
-    const result = await api('update', { method: 'POST' });
+    const result = await api('update', { method: 'POST', timeout: 0 });
     const target = result.version || updateInfo.latest;
     // Der Server startet sich ggf. neu – warten, bis er die neue Version ausliefert
     for (let i = 0; i < 90; i++) {
@@ -215,12 +224,13 @@ if (location.protocol.startsWith('http')) {
     // Kurz warten, damit der Start nicht gebremst wird
     setTimeout(() => checkForUpdate(), 3000);
   });
-  setInterval(() => {
-    checkServerVersion();
-    if (Date.now() - lastUpdateCheck >= UPDATE_CHECK_INTERVAL) checkForUpdate();
-  }, 15 * 60 * 1000);
-  window.addEventListener('focus', () => {
-    checkServerVersion();
-    if (Date.now() - lastUpdateCheck >= UPDATE_CHECK_INTERVAL) checkForUpdate();
-  });
+  const checkIfDue = () => { if (Date.now() >= nextUpdateCheck) checkForUpdate(); };
+  const checkNow = () => { checkServerVersion(); if (!updateInfo || updateInfo.error) checkForUpdate(); };
+  setInterval(checkServerVersion, 15 * 60 * 1000);
+  setInterval(checkIfDue, 60 * 1000);
+  window.addEventListener('focus', () => { checkServerVersion(); checkIfDue(); });
+  // Netz oder Server ist wieder da, oder die Einstellungen werden geöffnet: gleich nachfragen
+  window.addEventListener('online', checkNow);
+  document.addEventListener('projecthub:online', checkNow);
+  $('#settings-btn').addEventListener('click', checkNow);
 }

@@ -1,0 +1,44 @@
+[package]
+name = "projecthub"
+# Die Versionsnummer, die Nutzer sehen und die Updates auslöst, steht in app/version.json.
+version = "2.0.0"
+edition = "2021"
+description = "ProjectHub – Kanban-Boards für Windows, Linux und NAS"
+repository = "https://github.com/meisterHart/kanBanDiagramm"
+default-run = "projecthub"
+publish = false
+
+[features]
+default = ["window"]
+# Eigenes Programmfenster (Windows: WebView2, Linux: WebKitGTK). Ohne: nur Server/Browser (NAS).
+window = ["dep:tao", "dep:wry", "dep:png"]
+
+[dependencies]
+chrono = "0.4"
+chrono-tz = "0.10"
+getrandom = "0.4"
+open = "5"
+rust-embed = "8"
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.11"
+tiny_http = "0.12"
+tao = { version = "0.38", optional = true }
+wry = { version = "0.58", optional = true }
+png = { version = "0.18", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+# Windows-eigenes TLS: nutzt den Zertifikatsspeicher (wichtig in Firmennetzen)
+ureq = { version = "3", default-features = false, features = ["native-tls", "gzip"] }
+rfd = "0.18"
+
+[target.'cfg(not(windows))'.dependencies]
+ureq = { version = "3", default-features = false, features = ["rustls", "gzip"] }
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 4

@@ -1,4 +1,7 @@
-# Erzeugtes NAS-Paket (wird mit nas/NAS-Paket-erstellen.ps1 gebaut, enthält persönliche Daten)
+# Gebautes Programm
+/target/
+
+# NAS-Paket aus 1.x (enthält persönliche Daten)
 nas/NAS-Paket/
 
 # Laufzeitdaten und Sicherungen

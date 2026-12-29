@@ -183,9 +183,19 @@ function isValidState(s) {
    Ohne Server (index.html direkt geöffnet) bleibt der Browser-Speicher. */
 
 const API_HEADERS = { 'X-Kanban': '1' };
+const API_TIMEOUT = 10 * 1000;
+
+/** Server nicht erreichbar (kein Netz, Frist abgelaufen, Proxy ohne Server) – im Unterschied zu einer Fehlerantwort */
+const isUnreachable = (err) => err instanceof TypeError || err.name === 'TimeoutError' || err.name === 'AbortError' ||
+  [502, 503, 504].includes(err.status);
+
+const serverError = (res) => Object.assign(new Error(`Serverfehler ${res.status}`), { status: res.status });
 
 /** fetch für /api – ohne Anmeldung (NAS) geht es zur Anmeldeseite, statt still lokal weiterzuarbeiten */
-async function apiFetch(url, options) {
+async function apiFetch(url, { timeout = API_TIMEOUT, ...options } = {}) {
+  // Ohne Frist hängt eine Anfrage nach einem Netzwechsel oder Energiesparmodus ewig, und
+  // ProjectHub bliebe bis zum Neustart „offline“
+  if (timeout) options.signal = AbortSignal.timeout(timeout);
   const res = await fetch(url, options);
   if (res.status === 401) {
     location.replace('/login.html');
@@ -237,6 +247,7 @@ function setOnline(value) {
   if (online === value) return;
   online = value;
   renderSyncStatus();
+  if (value) document.dispatchEvent(new Event('projecthub:online'));
   if (!value) {
     toast('Server nicht erreichbar – ProjectHub speichert auf diesem Gerät und gleicht später ab.',
       { type: 'error', duration: 8000 });
@@ -246,8 +257,8 @@ function setOnline(value) {
 function renderSyncStatus() {
   const box = $('#sync-status');
   if (!box) return;
-  box.hidden = online || storageMode !== 'server';
-  box.textContent = 'Offline – Änderungen bleiben auf diesem Gerät';
+  box.hidden = online;
+  box.textContent = 'Server nicht erreichbar – Änderungen bleiben auf diesem Gerät. Neuer Versuch läuft …';
 }
 
 /** Vergleichsstand neu setzen, wenn der Stand von außen kommt (Laden, Abgleich, Wiederherstellen) */
@@ -324,12 +335,13 @@ let state = freshState();
 
 async function fetchServerData() {
   const res = await apiFetch('/api/data', { headers: API_HEADERS, cache: 'no-store' });
-  if (!res.ok) throw new Error(`Serverfehler ${res.status}`);
+  if (!res.ok) throw serverError(res);
   return { data: await res.json(), etag: res.headers.get('ETag') };
 }
 
 async function initStorage() {
   const local = loadLocal();
+  let unreachable = false;
   if (location.protocol.startsWith('http')) {
     const cache = readSyncCache();
     try {
@@ -366,8 +378,9 @@ async function initStorage() {
       if (saveDirty) flushSave();
       return;
     } catch (err) {
-      // Netzwerkfehler (kein HTTP-Fehler) und eine Kopie auf diesem Gerät: offline weiterarbeiten
-      if (err instanceof TypeError && cache && isValidState(cache.state)) {
+      unreachable = isUnreachable(err);
+      // Nicht erreichbar und eine Kopie auf diesem Gerät: offline weiterarbeiten
+      if (unreachable && cache && isValidState(cache.state)) {
         storageMode = 'server';
         state = cache.state;
         baseJson = cache.baseJson;
@@ -383,8 +396,10 @@ async function initStorage() {
   }
   storageMode = 'local';
   if (local) state = local;
-  else isFirstRun = true;
+  else if (!unreachable) isFirstRun = true;
   resetChangeTracking();
+  // Es gibt einen Server, er antwortet nur gerade nicht: syncFromServer versucht es weiter
+  if (unreachable) setOnline(false);
 }
 
 /** In diesem Browser liegen noch Boards von vor der Umstellung, die Datendatei hat aber schon andere. */
@@ -453,7 +468,7 @@ async function flushSave() {
         await mergeWithServer();
       }
     } else {
-      if (!res.ok) throw new Error(`Serverfehler ${res.status}`);
+      if (!res.ok) throw serverError(res);
       dataEtag = (await res.json()).etag;
       baseJson = body;
       setOnline(true);
@@ -475,19 +490,39 @@ async function flushSave() {
   if (!failed && saveDirty) flushSave();
 }
 
-/** Änderungen anderer Geräte übernehmen, wenn hier gerade nichts offen ist. */
+let syncRunning = false;
+let syncFailures = 0;
+
+/**
+ * Verbindung prüfen und Änderungen anderer Geräte übernehmen. Geprüft wird immer, auch während
+ * einer Eingabe; übernommen wird nur, wenn hier gerade nichts offen ist.
+ */
 async function syncFromServer() {
-  if (storageMode !== 'server' || saveInFlight || isUserEditing()) return;
+  // Lokaler Betrieb (index.html ohne Server) – außer der Server war beim Start nur nicht erreichbar
+  if (syncRunning || saveInFlight || (storageMode !== 'server' && online)) return;
+  syncRunning = true;
   try {
     const res = await apiFetch('/api/data/meta', { headers: API_HEADERS, cache: 'no-store' });
-    if (!res.ok) throw new Error(`Serverfehler ${res.status}`);
+    if (!res.ok) throw serverError(res);
     const meta = await res.json();
+    syncFailures = 0;
+    if (storageMode !== 'server') {
+      // Ohne Server und ohne Kopie gestartet: jetzt mit den echten Boards neu laden
+      if (!isUserEditing()) location.reload();
+      return;
+    }
     setOnline(true);
+    if (isUserEditing() || saveInFlight) return;
     if (meta.etag !== dataEtag) await mergeWithServer();
     if (saveDirty) flushSave();
     flushLog();
   } catch {
-    setOnline(false);
+    // Direkt nach dem Aufwachen ist das Netz oft noch nicht da: erst beim zweiten Mal melden
+    syncFailures += 1;
+    if (syncFailures > 1) setOnline(false);
+    else setTimeout(syncFromServer, 3000);
+  } finally {
+    syncRunning = false;
   }
 }
 
@@ -502,6 +537,8 @@ window.addEventListener('pagehide', () => {
   } catch { /* zu groß für keepalive – die Kopie auf dem Gerät wird beim nächsten Start abgeglichen */ }
 });
 window.addEventListener('online', syncFromServer);
+window.addEventListener('pageshow', (e) => { if (e.persisted) syncFromServer(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) syncFromServer(); });
 
 /* ---------- Verlauf ----------
    Einträge sammeln sich kurz (Tippen wird zusammengefasst) und gehen dann an den Server
@@ -2267,7 +2304,7 @@ $('#scheme-picker').addEventListener('click', (e) => {
 $('#sidebar-toggle').append(icon('menu'));
 $('#sidebar-toggle').addEventListener('click', () => document.body.classList.toggle('sidebar-hidden'));
 
-// Lebenszeichen an den lokalen Server (server.ps1), damit er läuft, solange das Board offen ist
+// Lebenszeichen an den lokalen Server, damit er läuft, solange das Board offen ist
 if (location.protocol.startsWith('http')) {
   setInterval(() => fetch('/__ping', { cache: 'no-store' }).catch(() => {}), 60 * 1000);
 }
@@ -2282,6 +2319,7 @@ window.addEventListener('storage', (e) => {
 });
 window.addEventListener('focus', syncFromServer);
 setInterval(syncFromServer, 15 * 1000);
+setInterval(() => { if (!online) syncFromServer(); }, 5 * 1000);
 
 // Programmdateien zwischenspeichern: ProjectHub startet so auch ohne Verbindung (iPad, Home-Bildschirm)
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

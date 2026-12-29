@@ -7,7 +7,7 @@
    Daten (/api) laufen nie über den Zwischenspeicher – die hält app.js selbst vor.
    ========================================================= */
 
-const CACHE = 'projecthub-app-v3';
+const CACHE = 'projecthub-app-v4';
 const APP_FILES = [
   '/index.html', '/css/styles.css', '/js/theme.js', '/js/dialogs.js', '/js/sync.js', '/js/app.js', '/js/crypto.js',
   '/js/backup.js', '/js/update.js', '/version.json', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon.ico', '/icons/icon.png', '/icons/icon-180.png',
@@ -46,12 +46,16 @@ self.addEventListener('fetch', (event) => {
 
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
+    const cached = await cache.match(key, { ignoreSearch: true });
+    const network = fetch(event.request).then((res) => store(cache, key, res));
+    if (!cached) return network;
+    // Antwortet das Netz nicht (z. B. VPN noch nicht verbunden), nicht minutenlang warten
+    network.catch(() => {});
+    const timeout = new Promise((_, reject) => { setTimeout(() => reject(new Error('Zeitüberschreitung')), 5000); });
     try {
-      return await store(cache, key, await fetch(event.request));
-    } catch (err) {
-      const cached = await cache.match(key, { ignoreSearch: true });
-      if (cached) return cached;
-      throw err;
+      return await Promise.race([network, timeout]);
+    } catch {
+      return cached;
     }
   })());
 });

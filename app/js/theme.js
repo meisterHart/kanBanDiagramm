@@ -23,10 +23,10 @@ function applyColorScheme() {
   reportColorScheme();
 }
 
-/** Im ProjectHub-Fenster (WebView2): Titelleiste von Windows passend hell/dunkel färben */
+/** Im ProjectHub-Fenster: Titelleiste passend hell/dunkel färben */
 function reportColorScheme() {
   try {
-    window.chrome?.webview?.postMessage(`theme:${document.documentElement.dataset.theme}`);
+    window.ipc?.postMessage(`theme:${document.documentElement.dataset.theme}`);
   } catch { /* kein ProjectHub-Fenster */ }
 }
 

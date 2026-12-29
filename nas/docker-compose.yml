@@ -1,6 +1,6 @@
 # ProjectHub auf dem NAS (UGOS Docker → Projekt).
 # Ordner auf dem NAS: /volume1/docker/projectHub
-#   app/        Programmdateien (bei Updates ersetzen)
+#   app/        das Programm „projecthub“ (aktualisiert sich selbst)
 #   data/       Boards und Einstellungen (nicht löschen!)
 #   backups/    verschlüsselte Sicherungen
 #   tailscale/  Tailscale-Zustand und HTTPS-Weiterleitung
@@ -31,14 +31,15 @@ services:
       - ./tailscale/serve.json:/config/serve.json:ro
 
   projecthub:
-    image: node:22-alpine          # offizielles Node.js-Image, auch für arm64
+    image: alpine:3                # nur die Hülle – das Programm liegt in ./app
     container_name: projecthub
     restart: unless-stopped
     network_mode: service:tailscale
     depends_on:
       - tailscale
     working_dir: /app
-    command: ["node", "server.js"]
+    # Das Hochladen vom PC entfernt das „Ausführbar“-Recht, daher hier setzen
+    command: ["sh", "-c", "chmod +x projecthub && exec ./projecthub server"]
     environment:
       # Passwort für die Anmeldung – vor dem ersten Start ändern (mind. 8 Zeichen)
       PROJECTHUB_PASSWORD: "BITTE-AENDERN"
