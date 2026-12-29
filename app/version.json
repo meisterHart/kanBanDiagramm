@@ -1,5 +1,5 @@
 {
-  "version": "2.0.0",
+  "version": "2.1.0",
   "date": "2026-12-29",
-  "notes": "Neues Programm in Rust für Windows, Linux und NAS. Die Verbindung wird nach Energiesparmodus und Netzwechsel von selbst wiederhergestellt."
+  "notes": "Rechtsklick im Board: Spalten und Zeilen an der passenden Stelle einfügen, umbenennen oder löschen und neue Aufgaben direkt in einer Zelle anlegen."
 }
