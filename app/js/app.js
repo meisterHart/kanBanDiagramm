@@ -886,25 +886,34 @@ function renderSidebar() {
 
 /* ---------- Kleines Aufklappmenü (z. B. Aktionen eines Boards) ---------- */
 
+/**
+ * anchor: ein Element (Menü darunter) oder ein Punkt { x, y } (z. B. Mausposition beim Rechtsklick).
+ * items: { icon, label, action, danger?, disabled? } oder '-' für eine Trennlinie.
+ */
 function openPopupMenu(anchor, items) {
   const menu = $('#popup-menu');
-  menu.replaceChildren(...items.map((item) => el('button', {
-    type: 'button',
-    role: 'menuitem',
-    class: 'ws-menu-item' + (item.danger ? ' danger' : ''),
-    onclick: (e) => {
-      e.stopPropagation();
-      closePopupMenu();
-      item.action();
-    },
-  }, icon(item.icon), el('span', { class: 'ws-name' }, item.label))));
+  menu.replaceChildren(...items.map((item) => (item === '-'
+    ? el('div', { class: 'ws-menu-sep', role: 'separator' })
+    : el('button', {
+      type: 'button',
+      role: 'menuitem',
+      class: 'ws-menu-item' + (item.danger ? ' is-danger' : ''),
+      disabled: !!item.disabled,
+      onclick: (e) => {
+        e.stopPropagation();
+        closePopupMenu();
+        item.action();
+      },
+    }, icon(item.icon), el('span', { class: 'ws-name' }, item.label)))));
   menu.hidden = false;
-  const r = anchor.getBoundingClientRect();
+  const r = anchor instanceof Element
+    ? anchor.getBoundingClientRect()
+    : { left: anchor.x, right: anchor.x, top: anchor.y, bottom: anchor.y };
   const width = menu.offsetWidth;
   const height = menu.offsetHeight;
   menu.style.left = `${Math.max(8, Math.min(r.left, innerWidth - width - 8))}px`;
   menu.style.top = `${r.bottom + 4 + height > innerHeight - 8 ? r.top - height - 4 : r.bottom + 4}px`;
-  menu.querySelector('button')?.focus();
+  menu.querySelector('button:not(:disabled)')?.focus();
 }
 
 function closePopupMenu() {
@@ -1360,7 +1369,7 @@ function columnHeader(board, col, index) {
     onclick: () => editLimit(board, col),
   }, col.limit ? `${count}/${col.limit}` : count);
 
-  return el('div', { class: `col-header ${limit ? 'limit-' + limit : ''}` },
+  return el('div', { class: `col-header ${limit ? 'limit-' + limit : ''}`, dataset: { colId: col.id } },
     name,
     countBadge,
     el('div', { class: 'header-actions' },
@@ -1629,30 +1638,85 @@ function cardElement(card) {
 
 /* ---------- Spalten & Zeilen ---------- */
 
-function addColumn() {
+/** Neue Spalte an Position `at` (Standard: ganz rechts), danach gleich den Namen eingeben */
+function addColumn(at = activeBoard().columns.length) {
   const board = activeBoard();
-  board.columns.push({ id: uid(), name: 'Neue Spalte' });
+  const col = { id: uid(), name: 'Neue Spalte' };
+  board.columns.splice(at, 0, col);
   commit();
-  const headers = document.querySelectorAll('.col-header .name');
-  const last = headers[headers.length - 1];
-  if (last) {
-    last.scrollIntoView({ inline: 'end', block: 'nearest' });
-    const col = board.columns[board.columns.length - 1];
-    inlineEdit(last, col.name, (v) => { col.name = v; });
+  const name = document.querySelector(`.col-header[data-col-id="${col.id}"] .name`);
+  if (name) {
+    name.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+    inlineEdit(name, col.name, (v) => { col.name = v; });
   }
 }
 
-function addRow() {
+/** Neue Zeile an Position `at` (Standard: ganz unten), danach gleich den Namen eingeben */
+function addRow(at = activeBoard().rows.length) {
   const board = activeBoard();
-  board.rows.push({ id: uid(), name: 'Neue Zeile' });
+  const row = { id: uid(), name: 'Neue Zeile' };
+  board.rows.splice(at, 0, row);
   commit();
-  const headers = document.querySelectorAll('.row-header .name');
-  const last = headers[headers.length - 1];
-  if (last) {
-    last.scrollIntoView({ block: 'end', inline: 'nearest' });
-    const row = board.rows[board.rows.length - 1];
-    inlineEdit(last, row.name, (v) => { row.name = v; });
+  const name = document.querySelector(`.row-header[data-row-id="${row.id}"] .name`);
+  if (name) {
+    name.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    inlineEdit(name, row.name, (v) => { row.name = v; });
   }
+}
+
+/* ---------- Rechtsklick im Board: Spalten, Zeilen und Aufgaben einfügen ---------- */
+
+function boardContextMenu(e) {
+  // In Eingabefeldern bleibt das normale Menü (Kopieren, Einfügen …)
+  if (e.target.closest('input, textarea, [contenteditable="true"]')) return;
+  e.preventDefault();
+  const board = activeBoard();
+  const colIndex = (id) => board.columns.findIndex((c) => c.id === id);
+  const rowIndex = (id) => board.rows.findIndex((r) => r.id === id);
+  const renameIn = (header) => header.querySelector('.name')?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+  const columnItems = (i) => [
+    { icon: 'left', label: 'Spalte links einfügen', action: () => addColumn(i) },
+    { icon: 'right', label: 'Spalte rechts einfügen', action: () => addColumn(i + 1) },
+  ];
+  const rowItems = (i) => [
+    { icon: 'up', label: 'Zeile darüber einfügen', action: () => addRow(i) },
+    { icon: 'down', label: 'Zeile darunter einfügen', action: () => addRow(i + 1) },
+  ];
+
+  let items;
+  const colHeader = e.target.closest('.col-header');
+  const rowHead = e.target.closest('.row-header');
+  const cellNode = e.target.closest('.cell');
+  const cardNode = e.target.closest('.card');
+  if (colHeader) {
+    const col = board.columns[colIndex(colHeader.dataset.colId)];
+    items = [...columnItems(colIndex(col.id)), '-',
+      { icon: 'edit', label: 'Umbenennen', action: () => renameIn(colHeader) },
+      { icon: 'trash', label: 'Spalte löschen …', action: () => deleteColumn(board, col), danger: true,
+        disabled: board.columns.length === 1 }];
+  } else if (rowHead) {
+    const row = board.rows[rowIndex(rowHead.dataset.rowId)];
+    items = [...rowItems(rowIndex(row.id)), '-',
+      { icon: 'edit', label: 'Umbenennen', action: () => renameIn(rowHead) },
+      { icon: 'trash', label: 'Zeile löschen …', action: () => deleteRow(board, row), danger: true,
+        disabled: board.rows.length === 1 }];
+  } else if (cellNode) {
+    const { rowId, colId } = cellNode.dataset;
+    items = [
+      ...(cardNode ? [{ icon: 'edit', label: 'Aufgabe öffnen', action: () => openCard(cardNode.dataset.id) }] : []),
+      { icon: 'plus', label: 'Neue Aufgabe hier', action: () => { composerCell = { rowId, colId }; renderBoard(); } },
+      '-', ...columnItems(colIndex(colId)), ...rowItems(rowIndex(rowId)),
+    ];
+  } else {
+    items = [
+      { icon: 'plus', label: 'Neue Spalte', action: () => addColumn() },
+      { icon: 'plus', label: 'Neue Zeile', action: () => addRow() },
+    ];
+  }
+
+  // Per Tastatur (Kontextmenü-Taste) gibt es keine Mausposition: am Element öffnen
+  const point = e.clientX || e.clientY ? { x: e.clientX, y: e.clientY } : e.target;
+  openPopupMenu(point, items);
 }
 
 async function deleteColumn(board, col) {
@@ -2234,6 +2298,8 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePopupMenu(); });
 $('#board-list').addEventListener('scroll', closePopupMenu);
+$('#board-scroll').addEventListener('scroll', closePopupMenu);
+$('#board-scroll').addEventListener('contextmenu', boardContextMenu);
 window.addEventListener('resize', closePopupMenu);
 $('#board-archive-link').addEventListener('click', () => {
   boardArchiveDialog.showModal();
@@ -2262,8 +2328,8 @@ $('#ws-close').append(icon('x'));
 $('#ws-add').addEventListener('click', createWorkspace);
 $('#ws-import').addEventListener('click', () => $('#import-file').click());
 $('#new-board').addEventListener('click', createBoard);
-$('#add-column').addEventListener('click', addColumn);
-$('#add-row').addEventListener('click', addRow);
+$('#add-column').addEventListener('click', () => addColumn());
+$('#add-row').addEventListener('click', () => addRow());
 $('#board-title').addEventListener('dblclick', (e) => {
   const span = e.currentTarget.querySelector('span');
   if (!span) return;

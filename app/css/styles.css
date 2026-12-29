@@ -1221,7 +1221,7 @@ body { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 
 /* ---------- Aufklappmenü und archivierte Boards ---------- */
 .popup-menu { position: fixed; z-index: 60; width: 230px; }
-.ws-menu-item.danger, .ws-menu-item.danger svg { color: var(--danger); }
+.ws-menu-item.is-danger, .ws-menu-item.is-danger svg { color: var(--danger); }
 .board-archive-link {
   display: flex;
   align-items: center;
@@ -1238,3 +1238,5 @@ body { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 .board-archive-link svg { width: 15px; height: 15px; }
 .board-archive-link[hidden] { display: none; }
 #board-archive-list .board-tile { width: 28px; height: 28px; }
+.ws-menu-item:disabled { opacity: .4; cursor: default; }
+.ws-menu-item:disabled:hover { background: transparent; }
